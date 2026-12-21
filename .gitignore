@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.data/
+*.log
+.cache/
+test-results/
+playwright-report/
+*.tsbuildinfo
+CONTRACTS.md

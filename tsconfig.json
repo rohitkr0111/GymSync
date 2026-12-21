@@ -1,0 +1,1 @@
+{"compilerOptions":{"rootDir":"src","outDir":"dist","target":"ES2023","module":"ESNext","moduleResolution":"bundler","types":["node","vite/client"],"jsx":"react-jsx","strict":false,"skipLibCheck":true,"esModuleInterop":true,"erasableSyntaxOnly":true,"rewriteRelativeImportExtensions":true,"noEmit":true},"include":["src"]}
