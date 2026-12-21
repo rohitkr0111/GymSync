@@ -23,7 +23,7 @@ export async function copy(s:string){await navigator.clipboard.writeText(s)}
 export function CopyButton({value,label='Copy link'}:any){const {notify}=useApp();return <button type="button" className="btn" onClick={()=>copy(value).then(()=>notify('Copied')).catch(()=>prompt('Copy this text',value))}><Copy/>{label}</button>}
 export function fileUrl(id:string){return '/api/files/'+encodeURIComponent(id)+'?branch='+encodeURIComponent(sessionStorage.branch||'')}
 export async function upload(file:File){
- const res=await fetch('/api/files?branch='+encodeURIComponent(sessionStorage.branch||''),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Setlane':'1'},body:file})
+ const res=await fetch('/api/files?branch='+encodeURIComponent(sessionStorage.branch||''),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-GymSync':'1'},body:file})
  const out=await res.json();if(!res.ok)throw new Error(out.error);return out.id
 }
 export function QR({value,size=180}:any){
@@ -41,12 +41,12 @@ export function Empty({title,text,children}:any){return <div className="empty"><
 export function Badge({tone='neutral',children}:any){return <span className={'badge '+tone}>{children}</span>}
 export function Password(props:any){const [show,set]=useState(false);return <span className="pass"><input {...props} type={show?'text':'password'}/><button type="button" className="icon-btn" aria-label={show?'Hide password':'Show password'} onClick={()=>set(!show)}>{show?<EyeOff/>:<Eye/>}</button></span>}
 export function Drawer({title,onClose,footer,wide,children}:any){
- const ref=useRef<HTMLDialogElement>(null),{error,busy}=useApp()
+ const ref=useRef<HTMLDialogElement>(null),{error,busy,clearError}=useApp()
  const last=useRef(onClose);last.current=onClose
  useEffect(()=>{const el=ref.current!,prior=document.activeElement as HTMLElement
   el.showModal();document.body.classList.add('locked')
   const target=el.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]),select,textarea');target?.focus()
-  return ()=>{el.close();if(!document.querySelector('dialog[open]'))document.body.classList.remove('locked');prior?.focus({preventScroll:true})}},[])
+  return ()=>{el.close();clearError();if(!document.querySelector('dialog[open]'))document.body.classList.remove('locked');prior?.focus({preventScroll:true})}},[clearError])
  return <dialog ref={ref} className={wide?'wide':''} aria-label={typeof title==='string'?title:'Details'} onCancel={e=>{e.preventDefault();if(!busy)last.current()}} onMouseDown={e=>{if(e.target===ref.current&&e.clientX<ref.current.getBoundingClientRect().left&&!busy)onClose()}}>
  <div className="drawer"><div className="between drawer-head"><h2>{title}</h2><button className="icon-btn" type="button" aria-label="Close" onClick={onClose}><X/></button></div><div className="drawer-body">{children}</div>{error&&<div className="alert bad" role="alert">{error}</div>}{footer&&<div className="drawer-footer">{footer}</div>}</div></dialog>
 }

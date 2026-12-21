@@ -7,7 +7,7 @@ import { addDays, current, diff, due, emptyBranch, id, starterPlans, type Ctx } 
 import { admit } from '../src/server/ledger.ts'
 
 // Never use the developer's running demo or configured production database.
-const dir=mkdtempSync(join(tmpdir(),'setlane-billing-'))
+const dir=mkdtempSync(join(tmpdir(),'gymsync-billing-'))
 const old={...process.env}
 Object.assign(process.env,{DATA_DIR:dir,DEMO:'true',NODE_ENV:'test'})
 delete process.env.MONGODB_URI

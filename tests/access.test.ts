@@ -8,7 +8,7 @@ import { addDays, can, due, emptyBranch, id, roles, starterPlans } from '../src/
 import { admit } from '../src/server/ledger.ts'
 
 // Import storage only after redirecting it to this test's disposable database.
-const dir = mkdtempSync(join(tmpdir(), 'setlane-access-'))
+const dir = mkdtempSync(join(tmpdir(), 'gymsync-access-'))
 const saved = { ...process.env }
 process.env.DATA_DIR = dir
 process.env.NODE_ENV = 'test'
@@ -74,8 +74,27 @@ function fixture() {
   const context = (sid:string,branchId?:string,token?:string) => identify(db,sid,branchId,token)
   const run = (sid:string,op:string,p:any={},branchId?:string):any => dispatch(db,context(sid,branchId),op,p)
   const read = (sid:string,branchId?:string,token?:string) => view(db,context(sid,branchId,token))
-  return { db,gym,north,other,owner,operator,manager,reception,trainer,helper,member,asha,bala,neha,outsider,context,run,read }
+  return { db,gym,north,other,owner,operator,manager,reception,trainer,helper,member,asha,bala,neha,outsider,context,run,read,signIn }
 }
+
+test('S04/S20: expiry hides daily records but preserves authorized reports and reactivation', () => {
+  const {gym,owner,reception,trainer,member,read,run}=fixture()
+  gym.subscription.until=addDays(today,-1)
+  for(const sid of [owner,reception,trainer,member]){
+    const state=read(sid,gym.id)
+    assert.equal(state.active,false)
+    assert.equal(state.b.members?.length||0,0)
+    assert.equal(state.b.payments,undefined)
+    assert.equal(state.b.qr,undefined)
+    assert.equal(state.b.measurements,undefined)
+  }
+  forbidden(()=>run(reception,'operations.report',report,gym.id))
+  assert.ok(run(owner,'operations.report',report,gym.id).rows.length)
+  assert.ok(read(owner,gym.id).policy.tiers.length)
+  assert.ok(run(owner,'subscription.order',{tier:'Studio'},gym.id).orderId)
+  gym.subscription.until=addDays(today,1)
+  assert.equal(read(owner,gym.id).b.members.length,2)
+})
 
 test('S04: copy only the price list, block inactive work and recover one failed software purchase', () => {
   const {db,gym,owner,operator,run,read} = fixture()
@@ -157,6 +176,17 @@ test('S15/S20: every role is scoped on reads, writes, reports and private file r
   assert.equal(read(reception).b.members[0].medical,undefined)
   assert.equal(read(helper).b.members.length,0)
   assert.equal(read(helper).b.payments.length,0)
+  const helperId=read(helper).user.id
+  gym.shifts.push({id:id(),staffId:helperId,rate:100000,start:'08:00',end:'16:00'})
+  gym.payruns.push({id:id(),staffId:helperId,amount:250000},{id:id(),staffId:read(trainer).user.id,amount:320000})
+  assert.equal(read(helper).b.shifts[0].start,'08:00')
+  assert.equal(read(helper).b.shifts[0].rate,undefined)
+  assert.deepEqual(read(helper).b.payruns,[])
+  assert.deepEqual(read(trainer).b.payruns.map((p:any)=>p.amount),[320000])
+  const helperGrant=gym.staff.find((g:any)=>g.id===helperId)
+  helperGrant.custom=true
+  helperGrant.permissions=['own','ownSalary']
+  assert.deepEqual(read(helper).b.payruns.map((p:any)=>p.amount),[250000])
   assert.equal(read(trainer).b.payments.length,0)
 })
 
@@ -247,7 +277,8 @@ test('S09/S10: UPI edits require owner reauthentication; rotated QR, expired OTP
 })
 
 test('S09/S22: duplicate member claims and concurrent authorized reviews post one receipt, survive reload and preserve visits', async () => {
-  const {db,gym,asha,member,owner,manager,reception}=fixture()
+  const {db,gym,asha,member,owner,manager,reception,signIn}=fixture()
+  const secondManager=signIn('manager',[gym],'atlas',[...roles.manager,'confirm'])
   const bill=gym.bills.find((x:any)=>x.memberId===asha.id)
   gym.upi={enabled:true,name:gym.name,handle:'atlas@example'}
   gym.visits.push({id:id(),memberId:asha.id,date:today,time:'10:07'})
@@ -265,7 +296,7 @@ test('S09/S22: duplicate member claims and concurrent authorized reviews post on
     assert.equal(b.payments.length,2)
   },true)
   const corrected=await invoke(member,'portal.claim',{billId:bill.id,amount:100000,reference:'TEST-TRANSFER-2'})
-  const results=await Promise.allSettled([manager,owner].map(sid=>invoke(sid,'claim.review',{...review,id:corrected.id})))
+  const results=await Promise.allSettled([manager,secondManager].map(sid=>invoke(sid,'claim.review',{...review,id:corrected.id})))
   assert.equal(results.filter(x=>x.status==='fulfilled').length,1)
   assert.ok(results.some(x=>x.status==='rejected' && x.reason.status===409))
   await transaction(data=>{

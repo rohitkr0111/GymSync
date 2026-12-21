@@ -10,7 +10,7 @@ function values(e:FormEvent<HTMLFormElement>):any {
 }
 const title = (s:string) => s ? s[0].toUpperCase()+s.slice(1) : ''
 const accessLabels:any = {
-  clients:'My clients',charts:'Workout & diet',own:'Own attendance & salary',members:'All members',checkin:'Check-in desk',
+  clients:'My clients',charts:'Workout & diet',own:'Own attendance',ownSalary:'Own salary statements',members:'All members',checkin:'Check-in desk',
   classes:'Classes',billing:'Billing',inquiries:'Inquiries',shop:'Shop',expenses:'Expenses',reports:'Reports',staff:'Staff',
   payroll:'Payroll',imports:'Imports',settings:'Settings',plans:'Membership plans',reminders:'Reminders',
   confirm:'Confirm UPI & renewals',reverse:'Reverse & refund payments',export:'Export reports'
@@ -32,7 +32,7 @@ function StaffEditor({row,close,onCredential}:any) {
   const { b,roles,access,branches,busy,run } = useApp()
   const [role,setRole] = useState(row.role || 'reception')
   const [assigned,setAssigned] = useState<string[]>(row.branches || [b.id])
-  const [permissions,setPermissions] = useState<string[]>(row.permissions || roles[role])
+  const [permissions,setPermissions] = useState<string[]>(row.custom ? row.permissions : roles[role])
   const [custom,setCustom] = useState(!!row.custom)
   function preset(r:string) {setRole(r);setPermissions(roles[r]);setCustom(false)}
   function change(k:string,v:string) {
@@ -64,7 +64,7 @@ function StaffEditor({row,close,onCredential}:any) {
       <div className="between"><h3>Effective permissions</h3><button className="link" type="button" onClick={()=>preset(role)}>Reset to default</button></div>
       <small>Changing a role restores its preset. Only the owner can change staff access or edit the UPI payee.</small>
       <div className="admin-grants">{access.map((key:string)=>{
-        const atomic = ['confirm','reverse','export'].includes(key)
+        const atomic = ['confirm','reverse','export','ownSalary'].includes(key)
         const allowed = key!=='confirm' || role==='manager'
         const value = !allowed || !permissions.includes(key)?'none':permissions.includes(key+'.read')?'view':'edit'
         return <label key={key} className="between"><span>{accessLabels[key] || title(key)}</span>
@@ -266,10 +266,27 @@ function OperatorSupport(){
     </section>}
   </div>
 }
+function Retention(){
+ const {b,run,busy}=useApp()
+ const [days,set]=useState(String(b.settings.retentionDays||0))
+ return <form className="card pad stack" onSubmit={async e=>{
+  e.preventDefault()
+  const confirmed=!Number(days)||confirm('Remove the listed private details automatically when the retention period ends? This cannot be undone.')
+  if(confirmed)await run('retention.save',{days:Number(days),confirmed},'Retention policy saved')
+ }}>
+  <h2>Private data retention</h2>
+  <p>Choose when the worker removes photos, birth dates, addresses, emergency contacts, goals and health notes from departed profiles and resolved join requests. It also revokes departed members' PINs. Names, contact numbers, financial records and other history remain.</p>
+  <Field label="Days after departure or resolved application submission" hint="0 = manual review only. Automatic removal: 30 to 3,650 days.">
+    <input type="number" min="0" max="3650" required value={days} onChange={e=>set(e.target.value)}/>
+  </Field>
+  <small>Runs once per active branch day. Restoring a backup can reintroduce data; apply the policy again before reopening.</small>
+  <div><button className="btn primary" disabled={busy}>Save retention policy</button></div>
+ </form>
+}
 function Settings({id}:any) {
   const { b,busy,run,user,go }=useApp()
   const owner = user.role==='owner', editable=can(user,'settings.edit')
-  const tabs:any={details:'Gym details',hours:'Opening hours',links:'Social links',upi:'UPI',...(owner?{feedback:'Feedback',support:'Support',audit:'Access log'}:{})}
+  const tabs:any={details:'Gym details',hours:'Opening hours',links:'Social links',upi:'UPI',...(owner?{feedback:'Feedback',retention:'Retention',support:'Support',audit:'Access log'}:{})}
   const [tab,setTab]=useState(tabs[id]?id:'details')
   const [logo,setLogo]=useState(b.logo)
   const [dirty,setDirty]=useState(false)
@@ -291,7 +308,7 @@ function Settings({id}:any) {
   return <div className="admin-page">
     <PageTitle title="Branch settings" subtitle={b.name}>{can(user,'settings') && <button className="btn" onClick={()=>go('qr')}><QrCode/>QR centre</button>}</PageTitle>
     <div className="tabs admin-tabs">{Object.entries(tabs).map(([k,v]:any)=><button key={k} className={tab===k?'active':''} onClick={()=>choose(k)}>{v}</button>)}</div>
-    {tab==='upi'?<Upi/>:tab==='feedback'?<Feedback/>:tab==='audit'?<Audit/>:tab==='support'?<OwnerSupport/>:
+    {tab==='upi'?<Upi/>:tab==='feedback'?<Feedback/>:tab==='audit'?<Audit/>:tab==='support'?<OwnerSupport/>:tab==='retention'?<Retention/>:
     <form key={tab} className="card pad stack" onChange={()=>setDirty(true)} onSubmit={save}>
       <div className="between"><h2>{tabs[tab]}</h2>{dirty && <Badge tone="warn">Unsaved changes</Badge>}</div>
       <fieldset className="admin-form stack" disabled={!editable}>
@@ -405,13 +422,13 @@ function QRCentre({id}:any) {
 }
 function SubscriptionBadge({branch,today}:any) {
   const s=branch.subscription
-  const actual=s.until && s.until<today?'expired':s.status
+  const actual=s.until && s.until<today?(todayPlus(s.until,s.grace||0)>=today?'grace':'expired'):s.status
   return <Badge tone={actual==='active'?'good':actual==='trial'?'info':actual==='expired'?'bad':'warn'}>{title(actual)}</Badge>
 }
 function Invoice({branch,order,close}:any) {
   return <Drawer title="Subscription invoice" onClose={close} footer={<button className="btn primary" onClick={()=>window.print()}><Printer/>Print or save PDF</button>}>
     <div className="stack">
-      <h2>Setlane · Software subscription</h2><Badge tone="good">Paid</Badge>
+      <h2 className="row"><img src="/mark.svg" width="32" height="32" alt=""/>GymSync · Software subscription</h2><Badge tone="good">Paid</Badge>
       <div><small>Bill to</small><h3>{branch.name}</h3><div>{branch.city}</div></div>
       <div><small>Order number</small>{order.id}</div>
       <div className="between"><span>Payment date</span><strong>{fmt(order.date)}</strong></div>
@@ -460,7 +477,7 @@ function Subscription() {
   const sub=b.subscription, days=diff(sub.until,today)
   const pending=b.orders.some((x:any)=>x.status==='pending')
   return <div className="admin-page">
-    <PageTitle title="Subscription" subtitle={'Setlane software · '+b.name}>
+    <PageTitle title="Subscription" subtitle={'GymSync software · '+b.name}>
       <button className="btn" onClick={()=>go('branches')}><Building2/>Branches</button>
     </PageTitle>
     <div className="stack">
@@ -470,7 +487,7 @@ function Subscription() {
           <div>{active?<><strong>{sub.status==='trial'?'Trial ends':'Access through'} {fmt(sub.until)}</strong><small>{sub.status==='cancelled'?'Cancelled · access continues until this date.':'Renew by '+fmt(sub.until)+' for uninterrupted access.'}</small></>:<strong>Activate this branch to resume daily work.</strong>}</div>
           {active && sub.status!=='cancelled' && <button className="btn danger small" disabled={busy} onClick={()=>{if(window.confirm('Cancel renewal for this branch? Your current access remains until '+fmt(sub.until)+'.'))run('subscription.cancel',{},'Renewal cancelled')}}>Cancel renewal</button>}
         </div>
-        {active && days<=policy.warning && <div className="alert">{days===0?'Last day of access':days+' days left'}. Renew below to keep this branch running.</div>}
+        {active && days<=policy.warning && <div className="alert">{days<0?'Grace period through '+fmt(todayPlus(sub.until,sub.grace||0)):days===0?'Last day of paid access':days+' days left'}. Renew below to keep this branch running.</div>}
         {!active && <div className="alert">Records are preserved. Subscription, branch switching and authorized exports remain available.</div>}
         {pending && <div className="alert">An order is awaiting verification. {demo?'Use Demo: confirm in Orders & invoices to simulate settlement.':'Contact the operator with your order number for manual confirmation.'}</div>}
       </section>

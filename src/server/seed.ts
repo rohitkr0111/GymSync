@@ -1,15 +1,35 @@
 import bcrypt from 'bcryptjs'
 import {id,emptyBranch,local,starterPlans,roles,addDays} from './core.ts'
 import {admit,postPayment} from './ledger.ts'
-export const demoPassword='Setlane-demo-2026'
+export const demoPassword='GymSync-demo-2026'
+const demoAccounts={owner:'Vikram Singh',manager:'Rhea Shah',reception:'Ravi Jain',trainer:'Meera Das',helper:'Kabir Roy',operator:'Platform Admin',empty:'Aditi Joshi'}
+
+// Only upgrade the original demo identities, never registrations or custom passwords.
+function updateDemoIdentities(db:any){
+ const hashes=new Map<string,string>()
+ for(const role of Object.keys(demoAccounts)){
+  const previous=role+'@setlane.test',email=role+'@gymsync.test'
+  const account=db.users.find((u:any)=>u.demo===true&&u.email===previous)
+  if(!account||db.users.some((u:any)=>u.email===email))continue
+  account.email=email
+  if(!hashes.has(account.hash)){
+   const isDefault=bcrypt.compareSync('Setlane-demo-2026',account.hash)
+   hashes.set(account.hash,isDefault?bcrypt.hashSync(demoPassword,10):account.hash)
+  }
+  account.hash=hashes.get(account.hash)
+  for(const b of db.branches){
+   for(const grant of b.staff)if(grant.id===account.id&&grant.email===previous)grant.email=email
+  }
+ }
+}
 export function seed(db:any){
- if(db.users.length)return
+ if(db.users.length){updateDemoIdentities(db);return}
  const hash=bcrypt.hashSync(demoPassword,10)
  const b=emptyBranch('Atlas Club')
  Object.assign(b,{city:'Bhopal',address:'MP Nagar, Zone II',phone:'9000000026',email:'desk@atlas.example',demoDate:'2026-12-27',org:id(),subscription:{status:'trial',until:'2027-01-10'},upi:{enabled:true,handle:'atlas@example',name:'Atlas Club'},plans:starterPlans.map(p=>({...p,id:id()})),demo:true})
  db.branches.push(b)
- for(const [role,name] of Object.entries({owner:'Vikram Singh',manager:'Rhea Shah',reception:'Ravi Jain',trainer:'Meera Das',helper:'Kabir Roy',operator:'Platform Admin',empty:'Aditi Joshi'})){
-  const u:any={id:id(),name,email:role+'@setlane.test',hash,org:role==='empty'||role==='operator'?id():b.org,role:role==='empty'?'owner':role,version:0,demo:true}
+ for(const [role,name] of Object.entries(demoAccounts)){
+  const u:any={id:id(),name,email:role+'@gymsync.test',hash,org:role==='empty'||role==='operator'?id():b.org,role:role==='empty'?'owner':role,version:0,demo:true}
   db.users.push(u);if(u.org===b.org)b.staff.push({id:u.id,name,email:u.email,role,active:true,permissions:roles[role],phone:''})
  }
  const owner=b.staff[0],trainer=b.staff[3]

@@ -19,7 +19,7 @@ export function postPayment(c:Ctx,bill:any,p:any){
   assert(original&&value<=original.amount+b.payments.filter((x:any)=>x.originalId===p.originalId).reduce((s:number,x:any)=>s+x.amount,0)&&value<=bill.total-remaining,'Cannot reverse more than the original payment.',409)
   assert(str(p.note,500,true),'Give a reason.')
  }
- const payment={id:id(),kind,originalId:p.originalId||'',billId:bill.id,memberId:bill.memberId,amount:kind==='payment'?value:-value,date:when,time,method:p.method,reference,note:str(p.note,500),receipt:'SL-'+String(++b.receiptSeq).padStart(5,'0'),prior:bill.total-remaining,remaining:remaining+(kind==='payment'?-value:value),actor:c.user.name,identity:{name:b.name,address:b.address,city:b.city,phone:b.phone,gst:b.gst},person:undefined as any}
+ const payment={id:id(),kind,originalId:p.originalId||'',billId:bill.id,memberId:bill.memberId,amount:kind==='payment'?value:-value,date:when,time,method:p.method,reference,note:str(p.note,500),receipt:'GS-'+String(++b.receiptSeq).padStart(5,'0'),prior:bill.total-remaining,remaining:remaining+(kind==='payment'?-value:value),actor:c.user.name,identity:{name:b.name,address:b.address,city:b.city,phone:b.phone,gst:b.gst},person:undefined as any}
  const m=b.members.find((m:any)=>m.id===bill.memberId);if(m)payment.person={name:m.name,mobile:m.mobile,number:m.number}
  b.payments.push(payment);return payment
 }
@@ -29,6 +29,7 @@ function memberFields(c:Ctx,p:any,m:any){
  if(p.trainerId)assert(b.staff.some((x:any)=>x.id===p.trainerId&&x.role==='trainer'&&x.active),'Choose an active trainer.')
  if(p.birth)assert(date(p.birth)<=c.today,'Birth date cannot be in the future.')
  if(p.email)assert(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email),'Enter a valid email.')
+ if(m.mobile&&(m.mobile!==mobile||('email' in p&&m.email!==p.email))){m.version=(m.version||0)+1;m.card=id()}
  m.name=str(p.name,100,true);m.mobile=mobile
  for(const k of ['email','birth','gender','address','emergency','goal','trainerId'])if(k in p)m[k]=str(p[k],350)
  if(p.photo!==undefined){assert(!p.photo||/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(p.photo)&&p.photo.length<700000,'Invalid or oversized photo.');m.photo=p.photo}
@@ -88,14 +89,14 @@ export function ledgerAction(c:Ctx,a:string,p:any){
   requireAccess(c,'members.edit');if(p.planId)requireAccess(c,'billing.edit')
   assert(!p.discount||can(user,'plans.edit'),'A manager must approve discounts.',403)
   const clean={...p,quote:undefined,taxRate:undefined,seed:false,kind:'payment',originalId:undefined}
-  if(a==='admit')return admit(c,clean)
-  assert(m,'Member not found.',404);return sell(c,m,clean)
+  if(a==='admit'){assert(p.planId||!p.amount,'Choose a plan before collecting.');return admit(c,clean)}
+  assert(m,'Member not found.',404);assert(p.planId,'Select a plan.');return sell(c,m,clean)
  }
  if(a.startsWith('member.')){
   requireAccess(c,'members.edit');assert(m,'Member not found.',404)
-  if(a==='member.edit'){if('trainerId' in p&&p.trainerId!==(m.trainerId||'')){requireAccess(c,'clients.edit');transferTrainer(c,m,p.trainerId)}memberFields(c,p,m)}
+  if(a==='member.edit'){if(p.medical!==undefined)assert(user.role==='owner','Health notes are restricted.',403);if('trainerId' in p&&p.trainerId!==(m.trainerId||'')){requireAccess(c,'clients.edit');transferTrainer(c,m,p.trainerId)}memberFields(c,p,m)}
   else if(a==='member.leave'){m.left=date(p.date||today);assert(m.left<=today,'Enter an effective date through today.');record(c,m.id,'Left gym',str(p.reason,350,true))}
-  else if(a==='member.return'){m.left='';record(c,m.id,'Reactivated')}
+  else if(a==='member.return'){m.left='';delete m.privateDetailsRemoved;record(c,m.id,'Reactivated')}
   else if(a==='member.pin')return {pin:issuePin(m)}
   else if(a==='member.card'){m.card=id();m.version=(m.version||0)+1}
   else if(a==='member.anonymize'){assert(user.role==='owner'&&m.left,'Only an owner may anonymize a departed member.',403);assert(!b.bills.some((x:any)=>x.memberId===m.id&&due(b,x)>0),'Resolve outstanding balances first.');Object.assign(m,{name:'Removed member',mobile:'',email:'',birth:'',goal:'',address:'',medical:'',photo:'',emergency:'',pinHash:'',card:id(),version:(m.version||0)+1});for(const x of b.payments)if(x.memberId===m.id)delete x.person}

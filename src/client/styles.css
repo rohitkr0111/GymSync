@@ -8,3 +8,7 @@ input:not([type=checkbox],[type=radio],[type=color]),select,textarea{display:blo
 @media(max-width:767px){.grid2,.form-grid{grid-template-columns:1fr}.btn,.btn.small,.icon-btn,.tabs button{min-height:44px}.icon-btn{width:44px}.page-title{margin-bottom:16px}h1{font-size:26px}.pad,.drawer-body{padding:16px}.drawer-head,.drawer-footer{padding:14px 16px}.drawer-footer{padding-bottom:max(16px,env(safe-area-inset-bottom))}dialog{width:100%}th,td{padding:12px 14px}.toast{bottom:82px;min-width:75%}.row,.between{gap:10px}input,textarea,select{font-size:16px!important}.actions,.tabs{gap:10px}.tabs{gap:16px}.field{flex-basis:130px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media print{body{background:white}.no-print,aside,.topbar,.bottom-nav,.toast,dialog .drawer-head,dialog .drawer-footer{display:none!important}body:has(dialog[open]) #root>div:not(:has(dialog[open])){display:none}body:has(dialog[open]) *{visibility:hidden}dialog[open]:last-of-type,dialog[open]:last-of-type *{visibility:visible}dialog[open]{position:absolute;inset:0;width:100%;height:auto;max-height:none;box-shadow:none;overflow:visible}dialog::backdrop{background:#fff}.drawer,.drawer-body{display:block;height:auto;overflow:visible}.locked{overflow:visible}}
+
+/* Passive notices must not capture taps over form controls on small screens. */
+.toast { pointer-events: none }
+body:has(dialog[open]) .toast.error { display: none }

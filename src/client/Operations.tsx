@@ -257,7 +257,7 @@ async function exportReport(r:any) {
   fields.forEach(([, ,count],i)=>{if(!count) summary.getCell('B'+(i+5)).numFmt='"₹"#,##0.00;[Red]("₹"#,##0.00);"-"'})
   addSheet('Detail',rowHeaders,r.rows.map(rowValues),[8])
   addSheet('Breakdowns',['Breakdown','Group','Value','Unit','Denominator'],r.charts.flatMap((c:any)=>c.groups.map((g:any)=>[c.title,g.key,g.value/(c.format==='money'?100:1),c.format==='money'?'INR':c.format,g.total||''])),[])
-  download(await wb.xlsx.writeBuffer(),'setlane-'+r.from+'-'+r.to+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  download(await wb.xlsx.writeBuffer(),'gymsync-'+r.from+'-'+r.to+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 }
 function ReportRows({rows}:any) {
   const [count,set]=useState(50)
@@ -408,7 +408,7 @@ function Salary() {
 }
 function Team({page}:any) {
   const {user,go}=useApp()
-  const tabs=[['attendanceStaff','Attendance','own'],['staff','Staff','staff'],['shifts','Shifts','payroll'],['salary','Salary','own']]
+  const tabs=[['attendanceStaff','Attendance','own'],['staff','Staff','staff'],['shifts','Shifts','payroll'],['salary','Salary','ownSalary']]
   return <><PageTitle title="Time & pay" subtitle="Keep staff shifts separate from member attendance."/>
     <div className="tabs">{tabs.filter(([k,,access])=>can(user,access)||k!=='staff'&&can(user,'payroll')).map(([k,label])=><button key={k} className={page===k?'active':''} onClick={()=>go(k)}>{label}</button>)}</div>
     {page==='shifts'?<Shifts/>:page==='salary'?<Salary/>:<Attendance/>}

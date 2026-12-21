@@ -5,6 +5,7 @@ import './styles.css'
 import './shell.css'
 import './work.css'
 import {AppContext,useApp,can,link,Avatar,Drawer,Badge,Field,Empty} from './ui'
+import {Brand} from './Brand'
 import {Dashboard} from './Dashboard'
 import {Login,Setup,PublicEntry} from './Portal'
 import {Payments,Receipt,Review} from './Payments'
@@ -18,16 +19,15 @@ const routes:any[]=[
  ['Daily work','dashboard','Dashboard',LayoutDashboard,'members'],['','members','Members',Users],['','checkin','Check-in',ScanLine],['','inquiries','Inquiries',ContactRound],['','reminders','Reminders',BellRing],
  ['Coaching','classes','Classes',CalendarDays],['','clients','My clients',Dumbbell],['','charts','Workout & diet',ClipboardList],
  ['Money','payments','Payments',Wallet,'billing'],['','plans','Plans',Tags],['','shop','Shop',ShoppingBag],['','expenses','Expenses',ReceiptText],['','reports','Reports',ChartNoAxesCombined],
- ['Team','staff','Staff',UsersRound],['','attendanceStaff','Attendance',Clock3,'own'],['','salary','Salary',Banknote,'own'],
+ ['Team','staff','Staff',UsersRound],['','attendanceStaff','Attendance',Clock3,'own'],['','salary','Salary',Banknote,'ownSalary'],
  ['Settings','qr','QR centre',QrCode,'settings'],['','branches','Branches',Building2,'owner'],['','settings','Gym settings',Settings,'settings'],['','subscription','Subscription',CreditCard,'owner']
 ]
 const aux:any[]=[['','profile','Member',Users,'members'],['','review','Payment reviews',ShieldCheck,'confirm'],['','requests','Join requests',UserRoundPlus,'inquiries'],['','offers','Offers',BadgePercent,'settings'],['','imports','Import members',Import,'imports'],['','shifts','Shifts',Clock3,'payroll'],['','punch','Clock in',Clock3,'own']]
 const permitted=(user:any,r:any)=>['attendanceStaff','salary'].includes(r[1])&&can(user,'payroll')?true:r[4]==='owner'?user.role==='owner':can(user,r[4]||r[1])
-export function Brand({demo=false}:any){return <div className="brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden><path fill="#84e6c4" d="M11 3h24l-5.3 7.8H5.6zM6.6 13.8h21l-5.2 7.8h-21zM6 24.6h24L24.7 33H.5z"/></svg><span>Setlane</span>{demo&&<span className="demo-label">Demo</span>}</div>}
 function Shell({page,id,children}:any){
  const {b,user,branches,go,logout,run,openMember,newMember,demo,active}=useApp()
  const [collapsed,setCollapsed]=useState(localStorage.collapsed==='true'),[menu,setMenu]=useState(''),[query,setQuery]=useState('')
- const visible=routes.filter(r=>permitted(user,r)&& (active||['reports','subscription','branches'].includes(r[1])))
+ const visible=routes.filter(r=>permitted(user,r)&& (active||['subscription','branches'].includes(r[1])||r[1]==='reports'&&can(user,'export')))
  const pending=b.claims.filter((x:any)=>x.status==='pending').length+b.renewals.filter((x:any)=>x.status==='pending').length,requests=b.requests.filter((x:any)=>x.status==='pending').length
  const desk=()=>{setMenu('');if(innerWidth<=1024)setMenu('nav');else{localStorage.collapsed=String(!collapsed);setCollapsed(!collapsed)}}
  useEffect(()=>{setMenu('')},[page,id,b.id])
@@ -65,15 +65,16 @@ const readRoute=()=>location.hash.slice(1).split('/').map(decodeURIComponent)
 function App(){
  const [state,set]=useState<any>(),[route,setRoute]=useState(readRoute),[fatal,fail]=useState(''),[busy,lock]=useState(false),[toast,show]=useState<any>(),[admission,form]=useState<any>(),[receipt,print]=useState('')
  const pending=useRef(false),seq=useRef(0),timer=useRef<any>(null),retry=useRef<any>(null)
+ const clearError=useCallback(()=>show((current:any)=>current?.error?null:current),[])
  const notify=useCallback((message:string,error=false)=>{show({message,error});clearTimeout(timer.current);timer.current=setTimeout(()=>show(null),error?8500:3400)},[])
  const go=useCallback((page:string,id='')=>{
   const next='#'+page+(id?'/'+encodeURIComponent(id):'')
-  if(location.hash!==next){history.replaceState({scrollY:window.scrollY},'');history.pushState({internal:true},'',next)}
+  if(location.hash!==next){history.replaceState({...history.state,scrollY:window.scrollY},'');history.pushState({internal:true},'',next)}
   setRoute(readRoute());show(null);window.scrollTo(0,0)
  },[])
  const params=()=>token?'?q='+encodeURIComponent(token):sessionStorage.branch?'?branch='+encodeURIComponent(sessionStorage.branch):''
  async function api(path:string,body?:any){
-  const res=await fetch('/api/'+path+(path.startsWith('auth/')&&!token?'':params()),body?{method:'POST',headers:{'Content-Type':'application/json','X-Setlane':'1'},body:JSON.stringify(body)}:{})
+  const res=await fetch('/api/'+path+(path.startsWith('auth/')&&!token?'':params()),body?{method:'POST',headers:{'Content-Type':'application/json','X-GymSync':'1'},body:JSON.stringify(body)}:{})
   const out=await res.json()
   if(!res.ok)throw Object.assign(new Error(out.error||'Request failed.'),{status:res.status})
   return out
@@ -83,11 +84,11 @@ function App(){
   try{
    let data=await api('state')
    if(first&&data.demo&&!token&&!data.b&&!data.user.id&&!localStorage.signedOut&&!location.hash){
-    await api('auth/demo',{email:'owner@setlane.test'});data=await api('state')
+    await api('auth/demo',{email:'owner@gymsync.test'});data=await api('state')
    }
    if(seq.current!==n)return
    if(!token&&data.b)sessionStorage.branch=data.b.id
-   if(data.user.id!==state?.user?.id||data.b?.id!==state?.b?.id||JSON.stringify(data.user.permissions)!==JSON.stringify(state?.user?.permissions)){form(null);print('')}
+   if(data.user.id!==state?.user?.id||data.b?.id!==state?.b?.id||data.active!==state?.active||JSON.stringify(data.user.permissions)!==JSON.stringify(state?.user?.permissions)){form(null);print('')}
    set(data);fail('')
   }catch(e:any){
    if(!token&&e.status===403&&sessionStorage.branch){sessionStorage.removeItem('branch');return refresh()}
@@ -117,23 +118,24 @@ function App(){
  useEffect(()=>{refresh(true);const pop=()=>{setRoute(readRoute());form(null);print('');setTimeout(()=>scrollTo(0,history.state?.scrollY||0),60)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[])
  useEffect(()=>{if(!state)return;const sync=()=>{if(!pending.current&&!document.hidden)refresh()};const interval=setInterval(sync,20000);window.addEventListener('online',sync);return()=>{clearInterval(interval);window.removeEventListener('online',sync)}},[state])
  if(fatal)return <div className="loader"><div className="card pad stack"><h2>Unable to open workspace</h2><p>{fatal}</p><button className="btn" onClick={()=>location.reload()}>Try again</button><a href="/#login">Return to sign in</a></div></div>
- if(!state)return <div className="loader" role="status">Opening Setlane…</div>
+ if(!state)return <div className="loader" role="status">Opening GymSync…</div>
  const {user,b,qr,active}=state
  const [requested,id]=route
  const fallback=user.role==='trainer'?'clients':user.role==='member'?'home':user.role==='helper'?'attendanceStaff':routes.find(r=>permitted(user,r))?.[1]||'dashboard'
  const page=!active&&b&&user.role==='owner'&&!['reports','branches'].includes(requested)?'subscription':requested||fallback
  const close=()=>{form(null);show(null)}
- const value={...state,page,id,go,refresh,run,notify,busy,error:toast?.error?toast.message:'',logout,token,link,openMember:(id:string)=>go('profile',id),openReceipt:print,newMember:()=>form({}),sell:(memberId:string)=>form({memberId}),collect:(billId:string)=>form({billId})}
+ const value={...state,page,id,go,refresh,run,notify,clearError,busy,error:toast?.error?toast.message:'',logout,token,link,openMember:(id:string)=>go('profile',id),openReceipt:print,newMember:()=>form({}),sell:(memberId:string)=>form({memberId}),collect:(billId:string)=>form({billId})}
  function screen(){
   if(b&&!active&&['member','public'].includes(user.role))return <div className="loader"><Empty title="This branch is inactive" text="Please contact the front desk."/></div>
   if(user.role==='public')return token&&qr!=='staff'?<PublicEntry page={requested||qr}/>:<Login initial={requested}/>
-  if(user.role==='operator')return <main className="content"><button className="btn" onClick={()=>logout()}>Sign out</button><Admin page="operator"/></main>
+  if(user.role==='operator')return <main className="content"><header className="between platform-bar"><Brand demo={state.demo}/><button className="btn" onClick={()=>logout()}>Sign out</button></header><Admin page="operator"/></main>
   if(!b)return <Setup/>
   if(user.role==='member')return <Portal page={requested|| (qr==='gate'?'gate':'home')}/>
   let body:any
-  if(qr==='staff')body=<Operations page="punch"/>
+  if(!active&&user.role!=='owner'&&!(page==='reports'&&can(user,'export')&&can(user,'reports')))body=<Empty title="This branch is inactive" text="Ask the owner to renew access, or switch to an active branch."/>
+  else if(active&&qr==='staff')body=<Operations page="punch"/>
   else if(qr==='card'&&state.cardId&&!requested)body=<Member id={state.cardId}/>
-  else if(token&&qr!=='card')return <PublicEntry page={requested||qr}/>
+  else if(active&&token&&qr!=='card')return <PublicEntry page={requested||qr}/>
   else if(![...routes,...aux].some(r=>r[1]===page&&permitted(user,r))||!active&&!['subscription','reports','branches'].includes(page))body=<Empty title="Access unavailable" text="Contact your branch owner or choose another page."/>
   else if(page==='dashboard')body=<Dashboard/>
   else if(page==='members')body=<Members filter={id}/>

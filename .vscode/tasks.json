@@ -2,7 +2,7 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"label": "Setlane: local demo",
+			"label": "GymSync: local demo",
 			"type": "shell",
 			"command": "npm.cmd",
 			"args": [

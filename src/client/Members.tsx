@@ -62,7 +62,7 @@ export function Admission({memberId,billId,onClose}:any){
   else finish(out)
  }
  if(result)return <Welcome result={result} onClose={onClose} another={()=>{finish(null);set(blank)}}/>
- return <Drawer title={bill?'Collect payment':renew?'Renew / new plan':'New member'} onClose={onClose} wide={!bill} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy||!valid} form="admission" type="submit">{busy?'Saving…':bill?'Collect '+money(amount):renew?'Save plan':'Save member'}</button></>}>
+ return <Drawer title={bill?'Collect payment':renew?'Renew / new plan':'New member'} onClose={onClose} wide={!bill} footer={<>{(bill||plan)&&<strong className="sticky-balance">{money(total-amount)} due</strong>}<button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy||!valid} form="admission" type="submit">{busy?'Saving…':bill?'Collect '+money(amount):renew?'Save plan':'Save member'}</button></>}>
  <form className="stack" id="admission" onSubmit={submit}>
  {m?<div className="row"><Avatar name={m.name} photo={m.photo}/><div><h3>{m.name}</h3><small>{m.number} · {m.mobile}</small></div></div>:<Basics p={p} set={set}/>}
  {bill?<><h2>{bill.title}</h2><Lines rows={[[fmt(bill.date),money(bill.total)],['Previously paid',money(bill.total-total)],['Outstanding',money(total)]]}/></>:can(user,'billing.edit')&&<>
@@ -167,4 +167,4 @@ export function Member({id}:any){
  {modal?.id&&<TermAction term={modal} onClose={close}/>}
  </div>
 }
-function historyBack(go:any){if(history.state&&history.length>1)history.back();else go('members')}
+function historyBack(go:any){if(history.state?.internal&&history.length>1)history.back();else go('members')}

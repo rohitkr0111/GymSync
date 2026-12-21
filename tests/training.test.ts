@@ -7,7 +7,7 @@ import { addDays, due, emptyBranch, starterPlans, type Ctx } from '../src/server
 import { trainingAction, seedTraining } from '../src/server/training.ts'
 
 // Redirect the adapter before it is loaded; never touch a configured gym.
-const dir = mkdtempSync(join(tmpdir(), 'setlane-training-'))
+const dir = mkdtempSync(join(tmpdir(), 'gymsync-training-'))
 const saved = { ...process.env }
 process.env.DATA_DIR = dir
 process.env.NODE_ENV = 'test'

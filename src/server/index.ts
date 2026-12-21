@@ -1,4 +1,5 @@
 import express from 'express'
+import {applyEvent,verifyEvent} from './subscriptions.ts'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import {rateLimit} from 'express-rate-limit'
@@ -17,16 +18,35 @@ app.disable('x-powered-by')
 app.use(helmet({contentSecurityPolicy:built?{directives:{'img-src':["'self'",'data:','blob:'],'connect-src':["'self'"]}}:false,strictTransportSecurity:!demo,crossOriginOpenerPolicy:false}))
 app.use(cookieParser())
 app.get('/health',async(req,res)=>{await transaction(db=>assert(db.schema===1,'Migration needed.'),true);res.json({status:'ok',storage:process.env.MONGODB_URI?'mongodb':'sqlite-demo'})})
+app.post('/integrations/billing',rateLimit({windowMs:60000,limit:100}),express.raw({type:'application/json',limit:'8kb'}),async(req,res)=>{
+ res.set('Cache-Control','no-store').set('X-Request-Id',id())
+ const verified=verifyEvent(req.body,req.get('X-Timestamp')||'',req.get('X-Signature')||'',process.env.BILLING_WEBHOOK_SECRET||'')
+ res.json(await transaction(db=>applyEvent(db,verified)))
+})
 app.use('/api',(req,res,next)=>{
  res.set('Cache-Control','no-store').set('X-Request-Id',id())
  if(req.method!=='GET'){
   const origin=process.env.APP_ORIGIN||req.protocol+'://'+req.get('host')
-  assert(req.get('origin')===origin&&req.get('X-Setlane')==='1','Refresh this page to continue.',403)
+  const clientHeader=req.get('X-GymSync')??req.get('X-Setlane')
+  assert(req.get('origin')===origin&&clientHeader==='1','Refresh this page to continue.',403)
  }
  next()
 },rateLimit({windowMs:60000,limit:demo?900:180,standardHeaders:true,legacyHeaders:false,message:{error:'Please wait before trying again.'}}))
 const context=(db:any,req:any)=>identify(db,req.cookies.sl,String(req.query.branch||''),String(req.query.q||''))
 app.get('/api/state',async(req,res)=>res.json(await transaction(db=>view(db,context(db,req)),true)))
+app.get('/api/records/:table',async(req,res)=>{
+ const query=z.object({page:z.coerce.number().int().positive().max(1000000).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).default('')}).safeParse(req.query)
+ if(!query.success)return res.status(400).json({error:'Invalid paging or search.'})
+ const {page,limit,search}=query.data,table=String(req.params.table)
+ const rules:Record<string,string>={members:'members',payments:'billing',visits:'checkin',leads:'inquiries',expenses:'expenses',plans:'plans'}
+ assert(Object.hasOwn(rules,table),'Unknown records.',404)
+ const result=await transaction(db=>{
+  const c=context(db,req);requireAccess(c,rules[table]);assert(c.b&&active(c.b,c.today),'Branch inactive.',403)
+  const rows=view(db,c).b[table].filter((x:any)=>!search||[x.name,x.number,x.mobile,x.receipt,x.reference,x.category].join(' ').toLowerCase().includes(search.toLowerCase()))
+  return {page,limit,total:rows.length,rows:rows.slice((page-1)*limit,page*limit)}
+ },true)
+ res.json(result)
+})
 app.post('/api/auth/:action',rateLimit({windowMs:60000,limit:demo?100:16,message:{error:'Too many attempts. Wait a minute.'}}),express.json({limit:'8kb'}),async(req,res)=>{
  const out:any=await transaction(db=>auth(db,String(req.params.action),req.body,identify(db,req.cookies.sl,undefined,String(req.query.q||'')),req.cookies.sl))
  if(out.failure)return res.status(401).json({error:out.failure})
@@ -39,12 +59,12 @@ app.post('/api/actions',express.json({limit:'12mb'}),async(req,res)=>{
  const {key,action,payload}=parsed.data
  const result=await transaction(db=>{
   const c=context(db,req)
-  const scope=[c.user.id,c.b?.id,c.qr,action,key].join(':')
-  const old=db.requests.find((r:any)=>r.scope===scope)
+  const scope=[c.user.id,c.session?.version,c.b?.id,c.qr,action,key].join(':')
+  const old=db.requests.find((r:any)=>r.scope===scope&&r.expires>Date.now())
   const hashed=digest(JSON.stringify(payload))
   if(old){assert(old.hashed===hashed,'Retry key already used.',409);return old.result}
   const out=dispatch(db,c,action,payload)
-  if(out&&JSON.stringify(out).length<2500&&!['operations.code','operations.previewPay','operations.report'].includes(action)){
+  if(out&&JSON.stringify(out).length<2500&&!['operations.code','operations.previewPay','operations.previewImport','operations.report','support.inspect'].includes(action)){
    const {pin,credential,...safe}=out;db.requests.push({scope,hashed,result:safe,expires:Date.now()+86400000});db.requests=db.requests.filter((x:any)=>x.expires>Date.now()).slice(-8000)
   }
   return out
@@ -58,12 +78,13 @@ app.post('/api/files',express.raw({type:'application/octet-stream',limit:'4mb'})
  const type=data.subarray(0,5).toString()==='%PDF-'?'application/pdf':data.subarray(0,3).toString('hex')==='ffd8ff'?'image/jpeg':data.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':''
  assert(type,'Choose a JPG, PNG or PDF.')
  const fileId=id()
- await transaction(db=>{const c=context(db,req);requireAccess(c,'expenses.edit');assert(active(c.b,c.today),'Inactive branch.',403);writeFileSync(resolve(root,fileId),data,{flag:'wx',mode:0o600});db.files.push({id:fileId,branchId:c.b.id,type,by:c.user.id})})
+ let written=false
+ await transaction(db=>{const c=context(db,req);assert(c.b,'Branch access required.',403);requireAccess(c,'expenses.edit');assert(active(c.b,c.today),'Inactive branch.',403);if(!written){writeFileSync(resolve(root,fileId),data,{flag:'wx',mode:0o600});written=true}db.files.push({id:fileId,branchId:c.b.id,type,by:c.user.id})})
  res.json({id:fileId})
 })
 app.get('/api/files/:id',async(req,res)=>{
  const file=await transaction(db=>{
-  const c=context(db,req);requireAccess(c,'expenses')
+  const c=context(db,req);assert(c.b,'Branch access required.',403);requireAccess(c,'expenses')
   const f=db.files.find((x:any)=>x.id===req.params.id&&x.branchId===c.b.id)
   assert(f&&active(c.b,c.today),'File not found.',404)
   c.b.audit.push({id:id(),action:'file.read',actor:c.user.id,target:f.id,now:c.now});return f
@@ -85,4 +106,4 @@ else{
  const vite=await createServer({server:{middlewareMode:true,fs:{deny:['**/.data/**','**/src/server/**','**/.env*','**/*.sqlite*','**/private/**']}},appType:'spa'})
  app.use(vite.middlewares)
 }
-app.listen(port,process.env.HOST||'127.0.0.1',()=>console.log('Setlane: http://127.0.0.1:'+port))
+app.listen(port,process.env.HOST||'127.0.0.1',()=>console.log('GymSync: http://127.0.0.1:'+port))

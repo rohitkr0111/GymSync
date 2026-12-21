@@ -4,6 +4,8 @@ import {branchesFor,setup} from './auth.ts'
 import {growthAction,applyReferral,refreshReminders,renewalDiscount,seedGrowth} from './growth.ts'
 import {trainingAction,seedTraining} from './training.ts'
 import {operationsAction} from './operations.ts'
+import {setRetention} from './retention.ts'
+import {supportAction,supportView} from './support.ts'
 import {seed} from './seed.ts'
 import {demo} from './store.ts'
 
@@ -57,15 +59,16 @@ function portalAction(c:Ctx,a:string,p:any){
  if(a==='portal.feedback'){assert([1,2,3,4,5].includes(p.rating),'Choose a rating.');b.feedback.push({id:id(),date:today,memberId,rating:p.rating,note:str(p.note,700)});return {}}
 }
 export function dispatch(db:any,c:Ctx,a:string,p:any){
+ if(a.startsWith('support.'))return supportAction(db,c,a,p)
  const {b,user}=c
  if(a.startsWith('operator.')||a==='branch.add'||a==='branch.switch'||a.startsWith('subscription.')){
-  assert(user.role!=='public'&&user.role!=='member','Staff sign-in required.',403);return setup(db,c,a,p)
+  assert(user.role!=='public'&&user.role!=='member','Staff sign-in required.',403);if(a.startsWith('subscription.'))assert(b,'Branch required.',403);return setup(db,c,a,p)
  }
  assert(b,'Select a branch.',403)
  assert(active(b,c.today)||a==='operations.report'&&can(user,'export'),'Activate this branch first.',403)
  if(user.role==='public')assert(['growth.apply','growth.trial'].includes(a)&&['join','counter'].includes(c.qr),'Sign in to continue.',403)
  if(p.fileId)assert(db.files.some((x:any)=>x.id===p.fileId&&x.branchId===b.id),'Private file unavailable.',403)
- const result:any=a.startsWith('operations.')?operationsAction(c,a,p):a.startsWith('training.')?trainingAction(c,a,p):a.startsWith('growth.')?growthAction(c,a,p):setup(db,c,a,p)??ledgerAction(c,a,p)??portalAction(c,a,p)
+ const result:any=a==='retention.save'?setRetention(c,p):a.startsWith('operations.')?operationsAction(c,a,p):a.startsWith('training.')?trainingAction(c,a,p):a.startsWith('growth.')?growthAction(c,a,p):setup(db,c,a,p)??ledgerAction(c,a,p)??portalAction(c,a,p)
  assert(result!==undefined,'Unknown operation.',404)
  if(result?.memberId||result?.paymentId||a==='sell'){
   const memberId=result.memberId||b.payments.find((x:any)=>x.id===result.paymentId)?.memberId||p.memberId
@@ -80,14 +83,21 @@ export function dispatch(db:any,c:Ctx,a:string,p:any){
 const pick=(o:any,keys:string)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]))
 export function view(db:any,c:Ctx){
  const {user,b,qr,today,time}=c
- const base:any={demo,user,today,time,qr,branches:[],b:null}
+ const base:any={demo,user,today,time,qr,branches:[],b:null,support:supportView(db,c)}
  if(user.role==='operator')return {...base,policy:db.policy,branches:db.branches.map((x:any)=>pick(x,'id name city subscription orders'))}
  if(c.account&&user.role!=='public'&&user.role!=='member')base.branches=branchesFor(db,c.account).map((x:any)=>pick(x,'id name address phone city subscription'))
  if(!b)return base
  const allow=(key:string)=>can(user,key),self=user.role==='member',isPublic=user.role==='public',owner=user.role==='owner'
  const data=pick(b,'id name email address city phone description logo hours holidays timezone locale dial instagram facebook youtube group whatsapp review tax demoDate demo')
  base.b=data;base.active=active(b,today)
- if(!base.active&&(isPublic||self))return base
+ if(!base.active){
+  if(isPublic||self)return base
+  // The expired workspace can switch branches, settle subscriptions and request
+  // a permitted report. None of these needs the daily operating records.
+  Object.assign(data,{subscription:b.subscription,settings:{},members:[],claims:[],renewals:[],requests:[]})
+  if(owner){data.orders=b.orders;base.policy=pick(db.policy,'tiers warning grace')}
+  return base
+ }
  if(!self&&!isPublic){
   Object.assign(data,pick(b,'subscription gst provider printed'))
   if(owner){data.orders=b.orders;base.policy=pick(db.policy,'tiers warning grace');base.roles=roles;base.access=access}
@@ -103,6 +113,7 @@ export function view(db:any,c:Ctx){
  }
  const coach=allow('clients'),all=allow('members')||allow('billing')||allow('confirm')||allow('reminders'),financial=allow('billing')||allow('confirm')||allow('reports')
  if(!self)data.settings={...b.settings};if(!owner)delete data.settings.lastSummary
+ if(!self&&!['members','plans','billing','inquiries','clients','reminders','imports'].some(allow))data.plans=[]
  data.upi=self||allow('billing')||allow('settings')?b.upi:{enabled:false}
  data.qr=allow('settings')?b.qr:{counter:b.qr.counter,fitness:b.qr.fitness,join:b.qr.join}
  data.staff=b.staff.filter((x:any)=>!x.removed&&(allow('staff')||allow('payroll')||x.role==='trainer'||x.id===user.id||allow('inquiries'))).map((x:any)=>allow('staff')?x:pick(x,'id name active role'))
@@ -128,10 +139,14 @@ export function view(db:any,c:Ctx){
  if(!financial&&!self&&!allow('reminders'))data.terms=data.terms.map((x:any)=>({...x,fee:undefined,joining:undefined}))
  data.classes=allow('classes')||self||coach?b.classes:[]
  data.charts=allow('charts')?b.charts.filter((x:any)=>user.role!=='trainer'||x.authorId===user.id):[]
- data.jobs=allow('reminders')?b.jobs:self?b.jobs.filter((x:any)=>x.memberId===user.memberId&&x.channel==='phone'&&x.status==='pending'):[]
+ data.jobs=allow('reminders')?b.jobs:self?b.jobs.filter((x:any)=>x.memberId===user.memberId&&x.channel==='phone'&&x.status==='pending').map((x:any)=>pick(x,'id date termId offset channel memberId')):[]
  data.leads=allow('inquiries')?b.leads:[]
  data.requests=allow('inquiries')?b.requests.map(({medical,...r}:any)=>owner?{...r,medical}:r):[]
- for(const key of ['shifts','punches','attendance','payruns'])data[key]=b[key].filter((x:any)=>allow('payroll')||allow('own')&&x.staffId===user.id)
+ for(const key of ['shifts','punches','attendance','payruns']){
+  const personal=allow(key==='payruns'?'ownSalary':'own')
+  data[key]=b[key].filter((x:any)=>allow('payroll')||personal&&x.staffId===user.id)
+ }
+ if(!allow('payroll')&&!allow('ownSalary'))data.shifts=data.shifts.map((x:any)=>pick(x,'id staffId joined left effective start end off'))
  data.imports=allow('imports')?b.imports.map(({keys,...x}:any)=>x):[]
  data.expenses=allow('expenses')?b.expenses:[]
  data.products=allow('shop')?b.products:[];data.stock=allow('shop')?b.stock:[]

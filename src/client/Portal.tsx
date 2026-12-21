@@ -1,6 +1,6 @@
 import React,{useState,useEffect} from 'react'
 import {useApp,Drawer,Field,Password,Avatar,Badge,Empty,fmt} from './ui'
-import {Brand} from './main'
+import {Brand} from './Brand'
 import {Training} from './Training'
 import {Growth} from './Growth'
 import {Dumbbell,ScanLine,CalendarCheck,UserRoundPlus,Clock3,ShieldCheck,UserRound,Building2,ArrowLeft,CheckCircle2,MapPin,LockKeyhole} from 'lucide-react'
@@ -22,7 +22,7 @@ export function Login({initial='login',member=false}:any){
   if(challenge){await run('auth/verify',{challenge:challenge.challenge,code:info.code,newPassword:info.newPassword,pin:info.newPin});return}
   await send()
  }
- const title=challenge?'Verify your account':signup?'Create an owner account':recovery?'Recover your account':member?'Member sign-in':'Sign in to Setlane'
+ const title=challenge?'Verify your account':signup?'Create an owner account':recovery?'Recover your account':member?'Member sign-in':'Sign in to GymSync'
  return <div className={member?'member-auth':'auth-screen'}>{!member&&<Brand demo={demo}/>}<div className="card auth-card stack">
  {member&&<button className="link" style={{alignSelf:'start'}} onClick={()=>go(qr||'counter')}><ArrowLeft/>Back to {b.name}</button>}
  <h1>{title}</h1>
@@ -30,7 +30,7 @@ export function Login({initial='login',member=false}:any){
  {challenge?<><p className="muted">Enter the six-digit code sent to {member?'your registered email':info.email}. It expires in ten minutes. Check your spam folder too.</p>{challenge.demoCode&&<div className="alert">Demo inbox · Code <strong>{challenge.demoCode}</strong></div>}
  <Field label="Verification code"><input autoFocus required autoComplete="one-time-code" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" {...field('code')}/></Field>
  {challenge.newPin&&<Field label="New four-digit PIN"><Password required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} {...field('newPin')}/></Field>}
- {staff&&(recovery||info.password?.startsWith('Start-'))&&<Field label="New password · 15+ characters"><Password required minLength={15} {...field('newPassword')}/></Field>}
+ {staff&&(recovery||challenge.temporary)&&<Field label="New password · 15+ characters"><Password required minLength={15} {...field('newPassword')}/></Field>}
  <div className="between"><button className="link" type="button" onClick={()=>verify(null)}>{member?'Change mobile':'Change email'}</button><button className="link" type="button" onClick={send} disabled={count>0||busy}>Resend{count?' in '+count+'s':''}</button></div></>:member?<><Field label="Mobile number"><input type="tel" inputMode="tel" required autoComplete="tel" {...field('mobile')}/></Field>
  {recovery?<Field label="Date of birth (DDMMYYYY)"><input inputMode="numeric" pattern="[0-9]{8}" maxLength={8} required {...field('birth')}/></Field>:<Field label="Four-digit gym PIN"><Password inputMode="numeric" maxLength={4} pattern="[0-9]{4}" required {...field('pin')}/></Field>}</>:<>
  {signup&&<><div className="alert row"><Dumbbell size={18}/>Gym<CheckCircle2 size={17}/></div><Field label="Full name"><input required {...field('name')}/></Field></>}
@@ -42,7 +42,7 @@ export function Login({initial='login',member=false}:any){
  </form>
  {!challenge&&<div className="between"><button className="link" onClick={()=>open(recovery||signup?member?'memberLogin':'login':member?'memberRecovery':'recovery')}>{recovery||signup?'Back to sign in':member?'Forgot PIN?':'Forgot password?'}</button>{!member&&!signup&&!token&&<button className="link" onClick={()=>open('signup')}>Create owner account</button>}</div>}
  {member&&<p className="muted">Need a setup PIN? {b.phone?<a href={'tel:'+b.phone}>Call the front desk</a>:'Ask the front desk.'}</p>}
- {demo&&!challenge&&!signup&&!recovery&&<div className="demo-logins stack"><small>Demo only · Synthetic records</small>{member?<button className="btn" onClick={()=>set({mobile:'9000000001',pin:'2468'})}>Fill Asha’s demo details</button>:<div className="row">{['owner','manager','reception','trainer','helper','operator','empty'].map(role=><button key={role} className="btn small" onClick={()=>run('auth/demo',{email:role+'@setlane.test'})}>{role==='empty'?'Empty gym':role}</button>)}</div>}</div>}
+ {demo&&!challenge&&!signup&&!recovery&&<div className="demo-logins stack"><small>Demo only · Synthetic records</small>{member?<button className="btn" onClick={()=>set({mobile:'9000000001',pin:'2468'})}>Fill Asha’s demo details</button>:<div className="row">{['owner','manager','reception','trainer','helper','operator','empty'].map(role=><button key={role} className="btn small" onClick={()=>run('auth/demo',{email:role+'@gymsync.test'})}>{role==='empty'?'Empty gym':role}</button>)}</div>}</div>}
  </div>
  {legal&&<Drawer title={legal} onClose={()=>terms('')}><p>{legal==='Terms'?'Use this workspace only for a gym you manage. Keep individual sign-ins private and verify receipts against your bank. Demo transactions move no money.':'We store contact and account details for authentication, branch operations and billing. Only collect member details with permission. Gym owners manage access, corrections and retention. Do not enter real personal data in demo mode.'}</p><small>Version 2026-12 · Demo terms for local evaluation</small></Drawer>}
  </div>

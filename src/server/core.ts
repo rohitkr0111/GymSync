@@ -18,9 +18,9 @@ export function current(b:any,memberId:string,today:string,type='Gym'){
  return b.terms.find((t:any)=>t.memberId===memberId&&t.type===type&&t.start<=today&&t.end>=today&&(!t.cancelled||t.cancelled>today))
 }
 export function due(b:any,bill:any){return !bill||bill.void?0:bill.total-b.payments.filter((p:any)=>p.billId===bill.id).reduce((sum:number,p:any)=>sum+p.amount,0)}
-export const access=['members','checkin','classes','billing','inquiries','shop','expenses','reports','staff','payroll','imports','settings','clients','charts','own','confirm','reverse','export','plans','reminders']
+export const access=['members','checkin','classes','billing','inquiries','shop','expenses','reports','staff','payroll','imports','settings','clients','charts','own','ownSalary','confirm','reverse','export','plans','reminders']
 export const roles:any={
- owner:access,manager:access.filter(x=>!['payroll','confirm','reverse'].includes(x)),reception:['members','checkin','classes','billing','inquiries','shop','own','reminders'],trainer:['clients','charts','own'],helper:['own'],member:[],public:[],operator:[]
+ owner:access,manager:access.filter(x=>!['payroll','confirm','reverse'].includes(x)),reception:['members','checkin','classes','billing','inquiries','shop','own','ownSalary','reminders'],trainer:['clients','charts','own','ownSalary'],helper:['own'],member:[],public:[],operator:[]
 }
 export function can(u:any,key:string){
  if(!u||(['confirm','settings.upi'].includes(key.split('.')[0])&&!['owner','manager'].includes(u.role)))return false

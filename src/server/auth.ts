@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import {z} from 'zod'
 import {assert,id,phone,str,roles,access,emptyBranch,local,addDays,active,type Ctx,requireAccess,date} from './core.ts'
 import {demo} from './store.ts'
+import {activateOrder} from './subscriptions.ts'
 export const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 function password(value:any){
  assert(typeof value==='string'&&value.length>=15&&Buffer.byteLength(value)<=72,'Use at least 15 characters and at most 72 bytes.')
@@ -38,6 +39,8 @@ export function identify(db:any,sid:string,branchId?:string,token?:string):Ctx{
   if(b||!target&&['owner','operator'].includes(account.role)){
    const grant=b?.staff.find((x:any)=>x.id===account.id)
    user={id:account.id,name:account.name,email:account.email,role:grant?.role||account.role,permissions:grant?.permissions||roles[account.role],temporary:!!account.temporary}
+   // Existing non-helper presets previously bundled salary with attendance.
+   if(grant&&!grant.custom&&user.role!=='helper'&&user.permissions.includes('own')&&!user.permissions.includes('ownSalary'))user.permissions=[...user.permissions,'ownSalary']
   }
  }
  if(target&&!b)b=target.b
@@ -74,7 +77,7 @@ export function auth(db:any,a:string,p:any,c:Ctx,sid:string){
  if(a==='login'){
   assert(u&&bcrypt.compareSync(String(p.password||''),u.hash)&&(!u.temporary||u.temporary>Date.now()),'Incorrect or expired credentials.',401)
   assert(['operator','owner'].includes(u.role)||branchesFor(db,u).length,'No active branch assignment.',403)
-  if(['owner','manager','operator'].includes(u.role)||u.temporary)return challenge(db,email,{kind:a,uid:u.id,version:u.version})
+  if(['owner','manager','operator'].includes(u.role)||u.temporary)return {...challenge(db,email,{kind:a,uid:u.id,version:u.version}),temporary:!!u.temporary}
   return begin(db,{uid:u.id,version:u.version},branchesFor(db,u)[0])
  }
  if(a==='recovery'){
@@ -188,9 +191,6 @@ export function setup(db:any,c:Ctx,a:string,p:any){
   assert(user.role==='operator'||demo&&user.role==='owner'&&a==='subscription.demo','Operator only.',403)
   const branch=user.role==='operator'?db.branches.find((x:any)=>x.id===p.branch):b
   const order=branch?.orders.find((x:any)=>x.id===p.id);assert(order&&order.status==='pending','Order unavailable.',409)
-  const day=local(branch).today
-  Object.assign(order,{status:'paid',actor:user.id,date:day,reference:str(p.reference,120,true)})
-  branch.subscription={status:'active',grace:db.policy.grace,until:addDays(active(branch,day)?branch.subscription.until:addDays(day,-1),order.days)}
-  branch.audit.push({id:id(),action:a,actor:user.id,now:c.now,orderId:order.id});return {}
+  activateOrder(db,branch,order,p.reference,user.id,a);return {}
  }
 }

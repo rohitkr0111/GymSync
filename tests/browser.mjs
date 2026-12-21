@@ -1,7 +1,7 @@
 // Destructive scenarios always run on a new, disposable local SQLite database.
 import {chromium,expect} from '@playwright/test'
 import {spawn} from 'node:child_process'
-import {mkdirSync,mkdtempSync,existsSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,existsSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {once} from 'node:events'
@@ -12,9 +12,10 @@ const socket=createServer().listen(0,'127.0.0.1')
 await once(socket,'listening')
 const port=socket.address().port
 socket.close()
-const data=mkdtempSync(join(tmpdir(),'setlane-qa-'))
+const data=mkdtempSync(join(tmpdir(),'gymsync-qa-'))
 const site='http://127.0.0.1:'+port
 const server=spawn(process.execPath,['src/server/index.ts','--built'],{env:{...process.env,DEMO:'true',NODE_ENV:'test',APP_ORIGIN:site,DATA_DIR:data,PORT:String(port),MONGODB_URI:'',DEMO_DATE:'2026-12-27',HOST:'127.0.0.1'},stdio:['ignore','pipe','inherit']})
+const exited=once(server,'exit')
 const out='docs/evidence'
 mkdirSync(out,{recursive:true})
 let browser,owner,phone
@@ -27,6 +28,22 @@ const btn=(p,name)=>p.getByRole('button',{name,exact:typeof name==='string'}).fi
 const fld=(p,name)=>p.getByLabel(name).first()
 const heading=(p,name)=>p.getByRole('heading',{name,exact:true}).first().waitFor()
 const state=async(p,token='')=>(await p.request.get(site+'/api/state'+(token?'?q='+token:''))).json()
+async function verifyPrint(p,token=''){
+ const before=(await state(p,token)).b.payments
+ await p.evaluate(()=>{window.print=()=>{window.printRequested=true}})
+ await btn(p,'Print / Save PDF').click()
+ assert.equal(await p.evaluate(()=>window.printRequested),true)
+ await p.emulateMedia({media:'print'})
+ try{
+  const article=p.locator('article.pay-receipt')
+  await expect(article).toBeVisible()
+  await expect(p.locator('.drawer-footer:visible')).toHaveCount(0)
+  await expect(p.locator('dialog[open]:visible')).toHaveCount(1)
+  assert(!/Setup PIN/.test(await article.innerText()))
+  assert(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Printed receipt content exceeds the sheet')
+ }finally{await p.emulateMedia({media:'screen'})}
+ assert.deepEqual((await state(p,token)).b.payments,before)
+}
 async function enterCode(p,newPin){
  const text=await p.getByText(/Demo inbox/).innerText()
  await fld(p,'Verification code').fill(text.match(/\d{6}/)[0])
@@ -47,11 +64,30 @@ try{
  owner=await page(1440,960)
  await owner.goto(site)
  await heading(owner,'Dashboard')
+ await expect(owner).toHaveTitle('GymSync \u00b7 Gym management')
+ const mark=owner.getByRole('img',{name:'GymSync',exact:true})
+ const wordmark=owner.locator('.brand-name')
+ await expect(mark).toBeVisible()
+ await mark.evaluate(img=>img.decode())
+ await expect(wordmark).toHaveText('GymSync')
+ const toggle=owner.getByTitle('Toggle sidebar')
+ await toggle.click()
+ await expect(wordmark).toBeHidden()
+ await expect(mark).toBeVisible()
+ await toggle.click()
+ await expect(wordmark).toBeVisible()
  await expect(owner.locator('.stats')).toContainText('₹18,450')
  await expect(owner.locator('.stats')).toContainText('₹14,200')
  for(const width of [1440,1024,768,390,360]){
   await owner.setViewportSize({width,height:width>800?960:844})
   await capture(owner,'dashboard-'+width)
+  if(width===390){
+   await btn(owner,'Navigation').click()
+   await expect(mark).toBeVisible()
+   await expect(wordmark).toBeVisible()
+   await capture(owner,'navigation-390')
+   await owner.keyboard.press('Escape')
+  }
   assert(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Page overflow at '+width)
  }
  await owner.setViewportSize({width:1440,height:960})
@@ -122,6 +158,7 @@ try{
  await fld(owner,'Amount received').fill('2200')
  await capture(owner,'admission-1440')
  await owner.setViewportSize({width:390,height:844})
+ await owner.locator('#admission').getByText('Balance due').scrollIntoViewIfNeeded()
  await capture(owner,'admission-390')
  await owner.setViewportSize({width:1440,height:960})
  await btn(owner,'Save member').focus()
@@ -134,6 +171,7 @@ try{
  await expect(receipt).toContainText('₹2,200')
  await expect(receipt).toContainText('₹1,000')
  await capture(owner,'cash-receipt-1440')
+ await verifyPrint(owner)
  await owner.keyboard.press('Escape')
  await btn(owner,'Open profile').click()
  await heading(owner,'Member timeline')
@@ -141,7 +179,13 @@ try{
  await btn(owner,/Collect ₹1,000/).waitFor()
  await btn(owner,'Account menu').click()
  await btn(owner,'Sign out').click()
- await heading(owner,'Sign in to Setlane')
+ await heading(owner,'Sign in to GymSync')
+ await expect(mark).toBeVisible()
+ await capture(owner,'signin-1440')
+ await owner.setViewportSize({width:390,height:844})
+ await capture(owner,'signin-390')
+ assert(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile sign-in overflows')
+ await owner.setViewportSize({width:1440,height:960})
  await fld(owner,'Email').fill(email)
  await owner.locator('input[type=password]').fill(password)
  await btn(owner,'Sign in').click()
@@ -163,7 +207,7 @@ try{
  await phone.reload()
  await heading(phone,'Balance due')
  await expect(phone.locator('body')).toContainText('₹1,000')
- await capture(phone,'member-390',true)
+ await capture(phone,'member-390')
  const submitClaim=async(label,reference)=>{
   await btn(phone,label).click()
   await phone.locator('[name=reference]').fill(reference)
@@ -191,6 +235,7 @@ try{
  await heading(phone,'Payment receipt')
  await capture(phone,'upi-receipt-390')
  await expect(phone.locator('article.pay-receipt')).toContainText('REF-CORRECT')
+ await verifyPrint(phone,q)
  const paid=await state(phone,q)
  assert.equal(paid.b.payments.length,2)
  assert.equal(paid.b.payments[1].remaining,0)
@@ -202,6 +247,7 @@ try{
  await btn(owner,'Apply dates').click()
  await btn(owner,'Refresh').waitFor()
  const [download]=await Promise.all([owner.waitForEvent('download'),btn(owner,'Export Excel').click()])
+ assert.match(download.suggestedFilename(),/^gymsync-.*\.xlsx$/)
  const workbook=new ExcelJS.Workbook();await workbook.xlsx.readFile(await download.path())
  assert(workbook.worksheets.length>=2)
  const rows=workbook.worksheets[0].getSheetValues()
@@ -212,4 +258,4 @@ try{
 } catch(e){
  for(const p of [owner,phone])if(p&&!p.isClosed())console.error(p.url().split('?')[0],(await p.locator('body').innerText()).slice(-780).replace(/PIN: \d{4}|Code \d{6}/g,'[redacted]'))
  console.error(errors);throw e
-}finally{await browser?.close();server.kill()}
+}finally{await browser?.close();server.kill();await exited;rmSync(data,{recursive:true,force:true,maxRetries:3})}

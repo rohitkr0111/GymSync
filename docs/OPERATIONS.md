@@ -26,6 +26,8 @@ The importer parses the workbook locally, then validates and commits synchronous
 
 ## Attendance, shifts and pay · S18
 
+The helper preset includes attendance only. The owner can grant **Own salary statements** separately. Without that grant or payroll permission, the API omits pay statements and removes pay rates from personal shift records. Granting access to personal pay does not permit payroll administration.
+
 | Route | Operator task |
 | --- | --- |
 | `#attendanceStaff` | Review the selected branch day. Select a state, give a reason and save. Select the same state to clear it. **Mark remaining present** skips marked and locked records. Original clock-in/out and correction history are retained. |

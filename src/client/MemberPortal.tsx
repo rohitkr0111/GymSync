@@ -168,9 +168,11 @@ function Reminders({ member }: { member: Row }) {
   useEffect(() => {
     if (!member.reminders || !supported || permission !== 'granted') return
     for (const job of dueToday) {
-      const key = 'setlane-notice:' + job.id + ':' + today
+      const suffix = job.id + ':' + today
+      const key = 'gymsync-notice:' + suffix
       try {
-        if (localStorage.getItem(key)) continue
+        // Don't send today's reminder again after a branding update.
+        if (localStorage.getItem(key) || localStorage.getItem('setlane-notice:' + suffix)) continue
         new Notification(b.name, { body: 'Your membership has a renewal reminder. Open your portal for details.', tag: key })
         localStorage.setItem(key, '1')
       } catch { set('denied') }

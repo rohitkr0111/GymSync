@@ -1,5 +1,5 @@
 {
-  "name": "setlane",
+  "name": "gymsync",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,9 @@
     "backup": "node --env-file-if-exists=.env src/server/manage.ts backup",
     "restore": "node --env-file-if-exists=.env src/server/manage.ts restore",
     "worker": "node --env-file-if-exists=.env src/server/worker.ts",
-    "test:browser": "npm run build && node tests/browser.mjs"
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/coaching-browser.mjs",
+    "test:mongo": "node tests/mongodb.mjs",
+    "operator": "node --env-file-if-exists=.env src/server/manage.ts operator"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
@@ -47,6 +49,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "mongodb-memory-server-core": "^12.1.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
   }
