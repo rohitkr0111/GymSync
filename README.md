@@ -125,6 +125,8 @@ Gym membership payments and GymSync software subscriptions use separate records.
 | Imports, payroll, shop and reports | [Operations screens](src/client/Operations.tsx) | [Operations rules](src/server/operations.ts) |
 | Storage and maintenance | No direct database access | [Database adapters](src/server/store.ts), [maintenance commands](src/server/manage.ts), [demo data](src/server/seed.ts) |
 
+**Branding:** The [GymSync component](src/client/Brand.tsx) pairs the [SVG icon](public/mark.svg) with the wordmark. Use the [full logo (PNG)](docs/gymsync-logo.png) for presentations. Each gym keeps its own name and logo on its member portal.
+
 ## Demo identities
 
 All **seeded staff and operator accounts only** use the demo password `GymSync-demo-2026`. Demo MFA codes appear in a clearly labelled in-page inbox. The operator has no gym login. Do not use production personal or banking details here.
