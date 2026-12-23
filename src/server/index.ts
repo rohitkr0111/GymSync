@@ -1,3 +1,4 @@
+import { startEmailWorker } from './mailer.ts'
 import express from 'express'
 import {applyEvent,verifyEvent} from './subscriptions.ts'
 import helmet from 'helmet'
@@ -106,4 +107,13 @@ else{
  const vite=await createServer({server:{middlewareMode:true,fs:{deny:['**/.data/**','**/src/server/**','**/.env*','**/*.sqlite*','**/private/**']}},appType:'spa'})
  app.use(vite.middlewares)
 }
-app.listen(port,process.env.HOST||'127.0.0.1',()=>console.log('GymSync: http://127.0.0.1:'+port))
+
+app.listen(
+  port,
+  process.env.HOST || '127.0.0.1',
+  () => {
+    console.log(`GymSync server running on port ${port}`)
+
+    startEmailWorker()
+  }
+)

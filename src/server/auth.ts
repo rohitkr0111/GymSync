@@ -54,7 +54,14 @@ function begin(db:any,params:any,b?:any){
  return {sid,branchId:b?.id}
 }
 function challenge(db:any,email:string,data:any){
- assert(demo||process.env.SMTP_URL,'Email delivery is not configured.',503)
+ assert(
+  demo || (
+    process.env.BREVO_API_KEY &&
+    process.env.SMTP_FROM
+  ),
+  'Email delivery is not configured.',
+  503
+)
  const code=String(randomInt(100000,1000000)),key=id(),now=Date.now()
  assert(!db.codes.some((x:any)=>x.email===email&&x.issued>now-30000&&x.data.kind===data.kind),'Wait 30 seconds before asking for another code.',429)
  db.codes=db.codes.filter((x:any)=>x.expires>now&&(x.email!==email||x.data.kind!==data.kind))
