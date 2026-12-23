@@ -166,6 +166,54 @@ If neither supported browser is installed, run `npx playwright install chromium`
 - **Non-demo deployment:** Set `NODE_ENV=production`, `DEMO=false`, an HTTPS `APP_ORIGIN` and a dedicated `MONGODB_URI` for a transaction-capable replica set. Configure private storage, application secrets and SMTP. Run `npm run build`, migrate the target database, then run `npm start` and `npm run worker` as separate processes. Never seed a live database.
 - **Recovery:** `npm run backup` includes business records and private attachments. Backups are not encrypted by the application. Store them in an encrypted, restricted location. Restore only into a separate empty database and private data directory, following the [recovery instructions](docs/RUNBOOK.md).
 
+### Render
+
+Render is the simplest compatible host for the current architecture because it can run both the web process and the separate worker.
+
+1. Create a MongoDB replica set in MongoDB Atlas or another provider with transaction support. Create least-privilege database credentials and allowlist the Render service network, or use a private network connection if available.
+2. In Render, create a **Web Service** from this repository.
+   - Runtime: **Node**
+   - Node version: `24.20.0` or a compatible Node 24 release
+   - Build command: `npm ci && npm run build`
+   - Pre-deploy or release command: `npm run migrate`
+   - Start command: `npm start`
+   - Health check path: `/health`
+3. Add these environment variables to the Render web service:
+
+   | Variable | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `DEMO` | `false` |
+   | `HOST` | `0.0.0.0` |
+   | `APP_ORIGIN` | The exact public HTTPS origin, for example `https://gymsync.example.com` |
+   | `MONGODB_URI` | MongoDB replica-set URI with an explicit database name |
+   | `FILE_SIGNING_KEY` | A shared high-entropy secret |
+   | `SMTP_URL` | TLS SMTP connection string |
+   | `MAIL_FROM` | Verified sender address |
+
+   Add `BILLING_WEBHOOK_SECRET` when using signed billing callbacks. Do not set `DATA_DIR` to a stateless filesystem location.
+4. Create a separate Render **Background Worker** or **Worker Service** with the same repository, build command and production environment variables. Its start command is `npm run worker`. Render must keep this process running; do not use the web start command for scheduled work.
+5. Add a persistent Render disk or replace the local `DATA_DIR` private-file implementation with managed object storage before accepting real uploads. Attach the web process and worker to the same private store when the disk-backed implementation is used. Keep the disk private and outside the public web root.
+6. Deploy, open `https://<your-service>.onrender.com/health`, and verify that it reports `storage:"mongodb"`. Test sign-in, MFA, a private-file download, a receipt and worker email delivery before exposing real gym data.
+
+Use an exact custom `APP_ORIGIN` with HTTPS. Render's generated origin and a custom domain are different origins; set the value to the origin users will actually use and keep browser links on that origin.
+
+### Vercel
+
+**The full GymSync application is not a direct, drop-in Vercel deployment yet.** The current Express entry point starts a long-running process with `app.listen()`, depends on a persistent private filesystem and runs scheduled work in a separate Node process. Serverless functions do not preserve those assumptions. Vercel may not preserve local SQLite or uploaded files between requests, and its serverless model does not replace the worker.
+
+The browser build can still be hosted on Vercel as a static frontend, but it must use a separately deployed GymSync API and the application must first be adapted for cross-origin or proxy routing:
+
+1. Keep the Express API and worker on Render or another Node host with a persistent MongoDB replica set and private storage.
+2. Export the Express application without calling `app.listen()` and add a Vercel-compatible serverless entry point for the API.
+3. Replace SQLite/demo assumptions and the local `DATA_DIR` file adapter with production MongoDB and managed object storage. Mounting or sharing a local disk across serverless functions is not supported.
+4. Run migrations in CI or a deployment release command, not inside each serverless invocation.
+5. Proxy `/api/*`, `/integrations/*`, `/health` and static asset routes to the Node API where a Vercel deployment is the public frontend. Configure `APP_ORIGIN` to the exact public HTTPS origin, review cookie and CORS behavior, and keep the API origin secret or protected. The existing same-origin write checks require the application header and matching Origin.
+6. Run `npm run worker` on a persistent host or move scheduled work to a provider job runner that accesses the same database and object store.
+7. In Vercel, set Framework Preset to `Vite`, Build Command to `npm run build`, and Output Directory to `dist`. Configure production environment variables that belong to the serverless adapter; never expose database or SMTP secrets to browser build variables.
+
+Do not deploy the current monolith to Vercel and expect SQLite data, uploaded files or scheduled email to persist. Complete and test the adapter and storage changes in staging before a production cutover.
+
 ### Further reading
 
 - [Architecture and data rules](CONTRACT.md) · [HTTP endpoints, permissions and callback format](docs/API.md)
